@@ -103,6 +103,18 @@
 
   <main class="max-w-lg mx-auto px-4 pt-4 space-y-4">
 
+    <!-- View Tabs: 기록 / 월간 달력 -->
+    <section class="grid grid-cols-2 gap-1 bg-slate-800/80 p-1 rounded-xl border border-slate-700/60">
+      <button id="tabRecord" onclick="setView('record')" class="py-2 rounded-lg text-xs font-bold bg-blue-600 text-white transition">
+        📝 오늘 기록
+      </button>
+      <button id="tabCalendar" onclick="setView('calendar')" class="py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">
+        📅 월간 달력
+      </button>
+    </section>
+
+    <div id="recordView" class="space-y-4">
+
     <!-- Date Strip Calendar -->
     <section class="bg-slate-800/80 rounded-2xl p-3 border border-slate-700/60">
       <div class="flex items-center justify-between mb-2 px-1">
@@ -153,6 +165,41 @@
 
     <!-- Exercise List -->
     <section id="exerciseList" class="space-y-3"></section>
+
+    </div><!-- /recordView -->
+
+    <!-- Monthly Calendar View -->
+    <div id="calendarView" class="space-y-4 hidden">
+      <section class="bg-slate-800/80 rounded-2xl p-3 border border-slate-700/60">
+        <div class="flex items-center justify-between mb-2 px-1">
+          <button onclick="shiftMonth(-1)" aria-label="이전 달" class="px-2 py-1 text-xs text-slate-400 hover:text-white">◀ 이전 달</button>
+          <div class="flex items-center gap-2">
+            <span id="calTitle" class="text-sm font-bold text-white whitespace-nowrap">이번 달</span>
+            <button onclick="goCalendarToday()" class="text-[11px] font-semibold text-blue-400 hover:text-blue-300 px-1.5 py-0.5 rounded-md bg-blue-500/10 border border-blue-500/30 whitespace-nowrap">오늘</button>
+          </div>
+          <button onclick="shiftMonth(1)" aria-label="다음 달" class="px-2 py-1 text-xs text-slate-400 hover:text-white">다음 달 ▶</button>
+        </div>
+        <div class="grid grid-cols-7 gap-1 text-center mb-1">
+          <span class="text-[10px] text-red-300/70">일</span>
+          <span class="text-[10px] text-slate-500">월</span>
+          <span class="text-[10px] text-slate-500">화</span>
+          <span class="text-[10px] text-slate-500">수</span>
+          <span class="text-[10px] text-slate-500">목</span>
+          <span class="text-[10px] text-slate-500">금</span>
+          <span class="text-[10px] text-blue-300/70">토</span>
+        </div>
+        <div id="calGrid" class="grid grid-cols-7 gap-1"></div>
+        <div class="flex items-center justify-center gap-3 mt-2.5 text-[10px] text-slate-400">
+          <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>유산소</span>
+          <span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-violet-400"></span>근력</span>
+          <span class="flex items-center gap-1"><span class="w-3 h-3 rounded border border-blue-400/80"></span>오늘</span>
+        </div>
+      </section>
+
+      <section id="calMonthSummary" class="bg-slate-800/80 rounded-2xl px-4 py-3 border border-slate-700/60 text-xs text-slate-300"></section>
+
+      <section id="calDayDetail" class="bg-slate-800/80 rounded-2xl p-4 border border-slate-700/60"></section>
+    </div>
 
   </main>
 
@@ -405,10 +452,12 @@
 
   /* ---------------- 렌더 ---------------- */
   function render() {
+    renderView();
     renderDateLabel();
     renderWeek();
     renderStats();
     renderList();
+    renderCalendar();
   }
 
   function renderDateLabel() {
@@ -1308,6 +1357,235 @@
     } catch (e) {}
   }
 
+  /* ---------------- 보기 전환 (기록 / 월간 달력) ---------------- */
+  var VIEW_KEY = 'owunwan.view';
+  var view = 'record';
+  var calYear = null;
+  var calMonth = null;   // 0부터 시작 (1월 = 0)
+
+  function loadView() {
+    try {
+      var v = localStorage.getItem(VIEW_KEY);
+      if (v === 'calendar' || v === 'record') view = v;
+    } catch (e) {}
+  }
+  function saveView() {
+    try { localStorage.setItem(VIEW_KEY, view); } catch (e) {}
+  }
+  function setView(v) {
+    view = (v === 'calendar') ? 'calendar' : 'record';
+    saveView();
+    if (view === 'calendar') {
+      // 달력을 열면 지금 보고 있는 날짜가 속한 달부터 보여줍니다.
+      var d = parseYmd(state.selected);
+      if (calYear !== d.getFullYear() || calMonth !== d.getMonth()) {
+        calYear = d.getFullYear();
+        calMonth = d.getMonth();
+      }
+    }
+    render();
+  }
+
+  function syncCalMonth() {
+    var d = parseYmd(state.selected);
+    calYear = d.getFullYear();
+    calMonth = d.getMonth();
+  }
+  function shiftMonth(delta) {
+    if (calYear == null) syncCalMonth();
+    var d = new Date(calYear, calMonth + delta, 1);
+    calYear = d.getFullYear();
+    calMonth = d.getMonth();
+    renderCalendar();
+  }
+  function goCalendarToday() {
+    var now = new Date();
+    calYear = now.getFullYear();
+    calMonth = now.getMonth();
+    selectDate(todayStr());
+  }
+  function openRecordFor(key) {
+    view = 'record';
+    saveView();
+    selectDate(key);
+  }
+  function addForDate(key) {
+    selectDate(key);
+    openAddModal();
+  }
+
+  function renderView() {
+    var rv = document.getElementById('recordView');
+    var cv = document.getElementById('calendarView');
+    if (rv) rv.classList.toggle('hidden', view !== 'record');
+    if (cv) cv.classList.toggle('hidden', view !== 'calendar');
+    var tr = document.getElementById('tabRecord');
+    var tc = document.getElementById('tabCalendar');
+    if (tr) {
+      tr.className = view === 'record'
+        ? 'py-2 rounded-lg text-xs font-bold bg-blue-600 text-white transition'
+        : 'py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition';
+    }
+    if (tc) {
+      tc.className = view === 'calendar'
+        ? 'py-2 rounded-lg text-xs font-bold bg-blue-600 text-white transition'
+        : 'py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition';
+    }
+  }
+
+  function renderCalendar() {
+    var grid = document.getElementById('calGrid');
+    if (!grid) return;
+    if (calYear == null) syncCalMonth();
+
+    var titleEl = document.getElementById('calTitle');
+    if (titleEl) titleEl.textContent = calYear + '년 ' + (calMonth + 1) + '월';
+
+    var prefix = calYear + '-' + pad2(calMonth + 1);
+    var todayK = todayStr();
+    var startOffset = new Date(calYear, calMonth, 1).getDay();   // 일요일 시작
+    var daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+    var cellCount = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+
+    /* 이 달의 날별 기록 요약 */
+    var info = {};
+    var monthDays = 0, monthMin = 0, monthVol = 0, cardioDays = 0, strengthDays = 0;
+    for (var dn = 1; dn <= daysInMonth; dn++) {
+      var k = prefix + '-' + pad2(dn);
+      var exs = getEx(k);
+      if (!exs.length) continue;
+      var c = 0, s = 0;
+      for (var ei = 0; ei < exs.length; ei++) { if (exs[ei].type === 'cardio') c++; else s++; }
+      var tot = calcTotals(k);
+      info[k] = { c: c, s: s };
+      monthDays++;
+      if (c) cardioDays++;
+      if (s) strengthDays++;
+      monthMin += tot.min;
+      monthVol += tot.vol;
+    }
+
+    var dowCls = ['text-red-300/70', 'text-slate-500', 'text-slate-500', 'text-slate-500', 'text-slate-500', 'text-slate-500', 'text-blue-300/70'];
+    var html = '';
+    for (var i = 0; i < cellCount; i++) {
+      var dayNum = i - startOffset + 1;
+      if (dayNum < 1 || dayNum > daysInMonth) { html += '<div class="h-12"></div>'; continue; }
+      var key = prefix + '-' + pad2(dayNum);
+      var rec = info[key];
+      var isSel = key === state.selected;
+      var isToday = key === todayK;
+      var look = isSel
+        ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/40'
+        : (rec ? 'bg-slate-700/50 text-slate-100 hover:bg-slate-700/70' : 'text-slate-400 hover:bg-slate-700/40');
+      var ring = isToday ? (isSel ? ' ring-2 ring-blue-300' : ' ring-1 ring-blue-400/70') : '';
+      var dots;
+      if (rec) {
+        dots = '<span class="flex items-center justify-center gap-0.5 h-1.5 mt-1">';
+        if (rec.c) dots += '<span class="w-1.5 h-1.5 rounded-full ' + (isSel ? 'bg-white' : 'bg-emerald-400') + '"></span>';
+        if (rec.s) dots += '<span class="w-1.5 h-1.5 rounded-full ' + (isSel ? 'bg-white' : 'bg-violet-400') + '"></span>';
+        dots += '</span>';
+      } else {
+        dots = '<span class="block h-1.5 mt-1"></span>';
+      }
+      var dow = new Date(calYear, calMonth, dayNum).getDay();
+      var numCls = isSel ? 'text-blue-100' : dowCls[dow];
+      html += '<button onclick="selectDate(\'' + key + '\')" aria-label="' + key + (rec ? ' 운동 기록 있음' : '') + '" aria-current="' + (isSel ? 'date' : 'false') + '"'
+        + ' class="relative h-12 rounded-xl flex flex-col items-center justify-start pt-1.5 transition active:scale-95 ' + look + ring + '">'
+        + '<span class="text-[13px] font-bold leading-none ' + numCls + '">' + dayNum + '</span>'
+        + dots
+        + '</button>';
+    }
+    grid.innerHTML = html;
+
+    /* 이 달 요약 */
+    var sumEl = document.getElementById('calMonthSummary');
+    if (sumEl) {
+      var mLabel = (calMonth + 1) + '월';
+      if (!monthDays) {
+        sumEl.innerHTML = '<div class="flex items-center justify-between"><span class="font-semibold text-slate-200">' + mLabel + ' 운동 요약</span>'
+          + '<span class="text-[11px] text-slate-500">기록 없음</span></div>'
+          + '<p class="text-[11px] text-slate-500 mt-1.5 leading-relaxed">기록 탭에서 운동을 추가하면 이 달 달력에 바로 표시돼요.</p>';
+      } else {
+        sumEl.innerHTML = '<div class="flex items-center justify-between"><span class="font-semibold text-slate-200">' + mLabel + ' 운동 요약</span>'
+          + '<span class="text-[11px] text-slate-500">기록 있는 날 기준</span></div>'
+          + '<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 mt-1.5">'
+          + '<span><span class="text-base font-bold text-blue-400">' + monthDays + '</span><span class="text-slate-400">일 운동</span></span>'
+          + (cardioDays ? '<span class="text-emerald-300">🏃 ' + cardioDays + '일 · ' + Math.round(monthMin) + '분</span>' : '')
+          + (strengthDays ? '<span class="text-violet-300">🏋️ ' + strengthDays + '일 · ' + fmtInt(monthVol) + 'kg</span>' : '')
+          + '</div>';
+      }
+    }
+
+    renderCalendarDetail(prefix);
+  }
+
+  function chipHTML(text, tone) {
+    var cls = tone === 'violet'
+      ? 'bg-violet-500/15 text-violet-300 border-violet-500/30'
+      : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+    return '<span class="text-[11px] px-2 py-0.5 rounded-md border font-semibold ' + cls + '">' + text + '</span>';
+  }
+
+  function exerciseBrief(ex) {
+    var done = ex.sets.filter(function (s) { return s.done; });
+    if (!done.length) return '미완료';
+    if (ex.type === 'cardio') {
+      var m = 0, km = 0;
+      done.forEach(function (s) { m += num(s.min); km += distOf(s); });
+      var bits = [];
+      if (m > 0) bits.push(Math.round(m) + '분');
+      if (km > 0) bits.push(fmt1(km) + 'km');
+      return bits.length ? bits.join(' · ') : '기록 있음';
+    }
+    var vol = 0;
+    done.forEach(function (s) { vol += num(s.weight) * num(s.reps); });
+    return done.length + '세트' + (vol > 0 ? ' · ' + fmtInt(vol) + 'kg' : '');
+  }
+
+  function renderCalendarDetail(prefix) {
+    var box = document.getElementById('calDayDetail');
+    if (!box) return;
+    var sel = state.selected;
+    if (!sel || sel.indexOf(prefix + '-') !== 0) {
+      box.innerHTML = '<p class="text-xs text-slate-400 text-center py-2">날짜를 누르면 그날 운동 내역이 여기에 표시돼요.</p>';
+      return;
+    }
+    var d = parseYmd(sel);
+    var head = '<div class="flex items-center justify-between gap-2">'
+      + '<div class="text-sm font-bold text-white">' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + DAY_KO[d.getDay()] + ')</div>'
+      + (sel === todayStr() ? '<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-300 border border-blue-500/30 font-semibold shrink-0">오늘</span>' : '')
+      + '</div>';
+
+    var exs = getEx(sel);
+    if (!exs.length) {
+      box.innerHTML = head
+        + '<p class="text-xs text-slate-400 mt-1.5">이 날은 아직 기록이 없어요.</p>'
+        + '<button onclick="addForDate(\'' + sel + '\')" class="w-full mt-2 py-2 rounded-lg bg-slate-700/60 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700">＋ 이 날 운동 기록하기</button>';
+      return;
+    }
+
+    var t = calcTotals(sel);
+    var chips = '';
+    if (t.min > 0) chips += chipHTML('⏱ ' + Math.round(t.min) + '분', 'emerald');
+    if (t.dist > 0) chips += chipHTML('🏃 ' + fmt1(t.dist) + 'km', 'emerald');
+    if (t.vol > 0) chips += chipHTML('🏋️ ' + fmtInt(t.vol) + 'kg', 'violet');
+
+    var rows = '';
+    exs.forEach(function (ex) {
+      var isC = ex.type === 'cardio';
+      rows += '<div class="flex items-center gap-2 text-xs py-1.5 border-t border-slate-800/70 first:border-t-0">'
+        + '<span class="shrink-0">' + (isC ? '🏃' : '🏋️') + '</span>'
+        + '<span class="min-w-0 flex-1 truncate text-slate-200">' + esc(ex.name) + '</span>'
+        + '<span class="shrink-0 text-[11px] ' + (isC ? 'text-emerald-300' : 'text-violet-300') + '">' + esc(exerciseBrief(ex)) + '</span>'
+        + '</div>';
+    });
+
+    box.innerHTML = head
+      + (chips ? '<div class="flex flex-wrap gap-1.5 mt-2">' + chips + '</div>' : '')
+      + '<div class="mt-1.5">' + rows + '</div>'
+      + '<button onclick="openRecordFor(\'' + sel + '\')" class="w-full mt-2.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">이 날 기록 열기 · 수정 →</button>';
+  }
+
   /* ---------------- 시작 ---------------- */
   function boot() {
     state = loadState();
@@ -1317,6 +1595,8 @@
       // 처음 방문이거나 비어 있는 과거 날짜가 저장돼 있으면 오늘로 (기록이 있는 날짜는 그대로 유지)
       if (!Object.keys(state.records).length) state.selected = todayStr();
     }
+    loadView();
+    syncCalMonth();
     render();
     renderTimer();
     window.addEventListener('beforeunload', function () { if (timerRunning) save(); });
