@@ -1,6 +1,6 @@
 /* 오운완 운동일지 — /workout/ 범위 전용 오프라인 캐시
    가족대시보드 루트(/sw.js)와는 범위(scope)가 분리되어 있어 서로 간섭하지 않습니다. */
-const CACHE = 'owunwan-workout-v2';
+const CACHE = 'owunwan-workout-v3';
 const SCOPE_PATH = '/workout/';
 const CORE = [
   './',
