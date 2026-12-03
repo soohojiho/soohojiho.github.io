@@ -103,13 +103,16 @@
 
   <main class="max-w-lg mx-auto px-4 pt-4 space-y-4">
 
-    <!-- View Tabs: 기록 / 월간 달력 -->
-    <section class="grid grid-cols-2 gap-1 bg-slate-800/80 p-1 rounded-xl border border-slate-700/60">
-      <button id="tabRecord" onclick="setView('record')" class="py-2 rounded-lg text-xs font-bold bg-blue-600 text-white transition">
+    <!-- View Tabs: 기록 / 월간 달력 / 종목별 추이 -->
+    <section class="grid grid-cols-3 gap-1 bg-slate-800/80 p-1 rounded-xl border border-slate-700/60">
+      <button id="tabRecord" onclick="setView('record')" class="py-2 rounded-lg text-[11px] font-bold bg-blue-600 text-white transition whitespace-nowrap">
         📝 오늘 기록
       </button>
-      <button id="tabCalendar" onclick="setView('calendar')" class="py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">
+      <button id="tabCalendar" onclick="setView('calendar')" class="py-2 rounded-lg text-[11px] font-bold text-slate-400 hover:text-white transition whitespace-nowrap">
         📅 월간 달력
+      </button>
+      <button id="tabTrend" onclick="setView('trend')" class="py-2 rounded-lg text-[11px] font-bold text-slate-400 hover:text-white transition whitespace-nowrap">
+        📊 종목별 추이
       </button>
     </section>
 
@@ -199,6 +202,24 @@
       <section id="calMonthSummary" class="bg-slate-800/80 rounded-2xl px-4 py-3 border border-slate-700/60 text-xs text-slate-300"></section>
 
       <section id="calDayDetail" class="bg-slate-800/80 rounded-2xl p-4 border border-slate-700/60"></section>
+    </div>
+
+    <!-- 종목별 추이 View -->
+    <div id="trendView" class="space-y-4 hidden">
+      <section class="bg-slate-800/80 rounded-2xl p-3 border border-slate-700/60">
+        <div class="flex items-center justify-between mb-2 px-0.5">
+          <span class="text-xs font-bold text-slate-200">종목 선택</span>
+          <span class="text-[10px] text-slate-500">최근 기록 순 · 이름 눌러 전환</span>
+        </div>
+        <div id="trendChips" class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1"></div>
+      </section>
+
+      <section id="trendSummary" class="bg-slate-800/80 rounded-2xl px-3 py-3 border border-slate-700/60 hidden"></section>
+
+      <section class="bg-slate-800/80 rounded-2xl p-3 border border-slate-700/60">
+        <div id="trendNote" class="text-[10px] leading-relaxed mb-1.5"></div>
+        <div id="trendBody"></div>
+      </section>
     </div>
 
   </main>
@@ -501,6 +522,7 @@
     renderStats();
     renderList();
     renderCalendar();
+    renderTrend();
   }
 
   function renderDateLabel() {
@@ -1504,14 +1526,14 @@
   function loadView() {
     try {
       var v = localStorage.getItem(VIEW_KEY);
-      if (v === 'calendar' || v === 'record') view = v;
+      if (v === 'calendar' || v === 'trend' || v === 'record') view = v;
     } catch (e) {}
   }
   function saveView() {
     try { localStorage.setItem(VIEW_KEY, view); } catch (e) {}
   }
   function setView(v) {
-    view = (v === 'calendar') ? 'calendar' : 'record';
+    view = (v === 'calendar' || v === 'trend') ? v : 'record';
     saveView();
     if (view === 'calendar') {
       // 달력을 열면 지금 보고 있는 날짜가 속한 달부터 보여줍니다.
@@ -1555,20 +1577,20 @@
   function renderView() {
     var rv = document.getElementById('recordView');
     var cv = document.getElementById('calendarView');
+    var tv = document.getElementById('trendView');
     if (rv) rv.classList.toggle('hidden', view !== 'record');
     if (cv) cv.classList.toggle('hidden', view !== 'calendar');
-    var tr = document.getElementById('tabRecord');
-    var tc = document.getElementById('tabCalendar');
-    if (tr) {
-      tr.className = view === 'record'
-        ? 'py-2 rounded-lg text-xs font-bold bg-blue-600 text-white transition'
-        : 'py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition';
-    }
-    if (tc) {
-      tc.className = view === 'calendar'
-        ? 'py-2 rounded-lg text-xs font-bold bg-blue-600 text-white transition'
-        : 'py-2 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition';
-    }
+    if (tv) tv.classList.toggle('hidden', view !== 'trend');
+    tabClass('tabRecord', view === 'record');
+    tabClass('tabCalendar', view === 'calendar');
+    tabClass('tabTrend', view === 'trend');
+  }
+
+  function tabClass(id, active) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.className = 'py-2 rounded-lg text-[11px] font-bold whitespace-nowrap transition '
+      + (active ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white');
   }
 
   function renderCalendar() {
@@ -1722,6 +1744,337 @@
       + (chips ? '<div class="flex flex-wrap gap-1.5 mt-2">' + chips + '</div>' : '')
       + '<div class="mt-1.5">' + rows + '</div>'
       + '<button onclick="openRecordFor(\'' + sel + '\')" class="w-full mt-2.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">이 날 기록 열기 · 수정 →</button>';
+  }
+
+  /* ---------------- 종목별 추이 (무게·횟수 증감 표) ---------------- */
+  var trendGroupsCache = [];
+  var trendKey = null;
+  var trendOpenDates = {};
+
+  function nameKey(s) { return String(s == null ? '' : s).replace(/\s+/g, '').toLowerCase(); }
+
+  function trimNum(n) {
+    var v = Math.round(Number(n) * 10) / 10;
+    if (!isFinite(v)) return '0';
+    return (Math.abs(v - Math.round(v)) < 0.05) ? String(Math.round(v)) : v.toFixed(1);
+  }
+
+  function trendStrengthMetrics(sets) {
+    var list = Array.isArray(sets) ? sets : [];
+    function hasVal(s) { return num(s.weight) > 0 || num(s.reps) > 0; }
+    var use = list.filter(function (s) { return s.done !== false && hasVal(s); });
+    var partial = false;
+    if (!use.length) { use = list.filter(hasVal); partial = use.length > 0; }
+    var m = { sets: use, count: use.length, maxWeight: 0, reps: 0, volume: 0, partial: partial };
+    use.forEach(function (s) {
+      var w = num(s.weight), r = num(s.reps);
+      if (w > m.maxWeight) m.maxWeight = w;
+      m.reps += r;
+      m.volume += w * r;
+    });
+    return m;
+  }
+
+  function trendCardioMetrics(sets) {
+    var list = Array.isArray(sets) ? sets : [];
+    function hasVal(s) { return num(s.min) > 0 || distOf(s) > 0 || num(s.speed) > 0; }
+    var use = list.filter(function (s) { return s.done !== false && hasVal(s); });
+    var partial = false;
+    if (!use.length) { use = list.filter(hasVal); partial = use.length > 0; }
+    var m = { sets: use, count: use.length, min: 0, dist: 0, avgSpeed: 0, maxIncline: 0, partial: partial };
+    use.forEach(function (s) {
+      m.min += num(s.min);
+      m.dist += distOf(s);
+      if (num(s.incline) > m.maxIncline) m.maxIncline = num(s.incline);
+    });
+    m.avgSpeed = m.min > 0 ? (m.dist / (m.min / 60)) : 0;
+    return m;
+  }
+
+  /* 이름(공백 무시)+종류로 묶고, 날짜별 한 행으로 합칩니다. */
+  function collectTrendData() {
+    var map = {};
+    Object.keys(state.records).sort().forEach(function (k) {
+      var exs = getEx(k);
+      if (!exs.length) return;
+      exs.forEach(function (ex) {
+        var type = ex.type === 'strength' ? 'strength' : 'cardio';
+        var key = nameKey(ex.name) + '|' + type;
+        var g = map[key];
+        if (!g) g = map[key] = { key: key, name: ex.name || '운동', type: type, byDate: {} };
+        if (ex.name) g.name = ex.name;
+        if (!g.byDate[k]) g.byDate[k] = [];
+        (Array.isArray(ex.sets) ? ex.sets : []).forEach(function (s) { g.byDate[k].push(s); });
+      });
+    });
+
+    var out = [];
+    Object.keys(map).forEach(function (key) {
+      var g = map[key];
+      var rows = [];
+      Object.keys(g.byDate).sort().forEach(function (d) {
+        var m = (g.type === 'strength') ? trendStrengthMetrics(g.byDate[d]) : trendCardioMetrics(g.byDate[d]);
+        if (!m.count) return;
+        m.date = d;
+        rows.push(m);
+      });
+      if (!rows.length) return;
+      rows.forEach(function (m, i) { m.prev = i > 0 ? rows[i - 1] : null; });
+      g.rows = rows;
+      g.count = rows.length;
+      g.lastDate = rows[rows.length - 1].date;
+      out.push(g);
+    });
+    out.sort(function (a, b) {
+      if (a.lastDate !== b.lastDate) return a.lastDate < b.lastDate ? 1 : -1;
+      return a.name < b.name ? -1 : 1;
+    });
+    return out;
+  }
+
+  function round1(v) { return Math.round(Number(v) * 10) / 10; }
+
+  function trendDelta(diff, unit) {
+    if (diff == null) return '<span class="text-slate-500">—</span>';
+    var r = round1(diff);
+    if (Math.abs(r) < 0.05) return '<span class="text-slate-500">—</span>';
+    var up = r > 0;
+    var abs = Math.abs(r);
+    var txt = (abs % 1 === 0) ? String(Math.round(abs)) : abs.toFixed(1);
+    return '<span class="' + (up ? 'text-emerald-400' : 'text-orange-400') + '">'
+      + (up ? '▲ +' : '▼ -') + txt + (unit || '') + '</span>';
+  }
+
+  function trendDateLabel(key) {
+    var d = parseYmd(key);
+    return (d.getMonth() + 1) + '/' + d.getDate();
+  }
+
+  function trendCell(main, unit, delta) {
+    return '<td class="px-2 py-2 align-top text-right border-t border-slate-800/70">'
+      + '<div class="font-bold text-slate-100 tabular-nums whitespace-nowrap leading-tight">' + main
+      + (unit ? '<span class="text-[9px] font-normal text-slate-500 ml-0.5">' + unit + '</span>' : '') + '</div>'
+      + '<div class="text-[10px] font-semibold tabular-nums whitespace-nowrap leading-tight mt-0.5">' + delta + '</div>'
+      + '</td>';
+  }
+
+  function renderTrend() {
+    var chipsEl = document.getElementById('trendChips');
+    var bodyEl = document.getElementById('trendBody');
+    var sumEl = document.getElementById('trendSummary');
+    var noteEl = document.getElementById('trendNote');
+    if (!bodyEl) return;
+
+    var groups = collectTrendData();
+    trendGroupsCache = groups;
+
+    if (!groups.length) {
+      if (chipsEl) chipsEl.innerHTML = '<span class="text-[11px] text-slate-500">아직 종목 기록이 없어요</span>';
+      if (sumEl) { sumEl.classList.add('hidden'); sumEl.innerHTML = ''; }
+      if (noteEl) noteEl.innerHTML = '';
+      bodyEl.innerHTML = trendEmptyHTML();
+      return;
+    }
+    if (sumEl) sumEl.classList.remove('hidden');
+
+    var sel = null;
+    groups.forEach(function (g) { if (g.key === trendKey) sel = g; });
+    if (!sel) { sel = groups[0]; trendKey = sel.key; }
+
+    if (chipsEl) chipsEl.innerHTML = trendChipsHTML(groups);
+    if (sumEl) sumEl.innerHTML = trendSummaryHTML(sel);
+    if (noteEl) noteEl.innerHTML = trendNoteHTML(sel);
+    bodyEl.innerHTML = trendTableHTML(sel);
+  }
+
+  function trendChipsHTML(groups) {
+    var html = '';
+    groups.forEach(function (g, i) {
+      var active = g.key === trendKey;
+      var dot = g.type === 'strength' ? 'bg-violet-400' : 'bg-emerald-400';
+      var cls = active
+        ? 'bg-blue-600 text-white border-blue-500 shadow-md shadow-blue-900/30'
+        : 'bg-slate-900/60 text-slate-300 border-slate-700 active:bg-slate-700';
+      html += '<button type="button" onclick="selectTrend(' + i + ')" aria-pressed="' + (active ? 'true' : 'false') + '"'
+        + ' class="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold whitespace-nowrap active:scale-95 transition ' + cls + '">'
+        + '<span class="w-1.5 h-1.5 rounded-full ' + (active ? 'bg-white' : dot) + '"></span>'
+        + '<span class="max-w-[7rem] truncate">' + esc(g.name) + '</span>'
+        + '<span class="text-[10px] font-normal ' + (active ? 'text-blue-100' : 'text-slate-500') + '">' + g.count + '</span>'
+        + '</button>';
+    });
+    return html;
+  }
+
+  function selectTrend(i) {
+    var g = trendGroupsCache[i];
+    if (!g) return;
+    trendKey = g.key;
+    renderTrend();
+  }
+
+  function trendSummaryHTML(g) {
+    var rows = g.rows;
+    var latest = rows[rows.length - 1];
+    var first = rows[0];
+    var isS = g.type === 'strength';
+    var peakVal = 0, peakRow = latest;
+    rows.forEach(function (r) {
+      var v = isS ? r.maxWeight : r.min;
+      if (v > peakVal) { peakVal = v; peakRow = r; }
+    });
+    var diff = isS ? (latest.maxWeight - first.maxWeight) : (latest.min - first.min);
+    var unit = isS ? 'kg' : '분';
+
+    function mini(label, value, sub) {
+      return '<div class="rounded-xl bg-slate-900/50 border border-slate-700/60 px-2 py-2 min-w-0">'
+        + '<div class="text-[10px] text-slate-400 truncate">' + label + '</div>'
+        + '<div class="text-sm font-bold mt-0.5 truncate tabular-nums">' + value + '</div>'
+        + '<div class="text-[10px] text-slate-500 truncate mt-0.5">' + sub + '</div>'
+        + '</div>';
+    }
+
+    var recentVal = isS ? (trimNum(latest.maxWeight) + '<span class="text-[9px] text-slate-500">kg</span>')
+      : (Math.round(latest.min) + '<span class="text-[9px] text-slate-500">분</span>');
+    var recentSub = trendDateLabel(latest.date) + ' · ' + latest.count + '세트';
+    if (!isS) recentSub = trendDateLabel(latest.date) + ' · ' + fmt1(latest.dist) + 'km';
+    var peakValTxt = isS ? (trimNum(peakVal) + '<span class="text-[9px] text-slate-500">kg</span>')
+      : (Math.round(peakVal) + '<span class="text-[9px] text-slate-500">분</span>');
+
+    return '<div class="flex items-center gap-1.5 mb-2">'
+      + '<h3 class="text-sm font-bold text-white truncate">' + esc(g.name) + '</h3>'
+      + '<span class="text-[10px] px-1.5 py-0.5 rounded-md border font-semibold shrink-0 ' + (isS ? 'bg-violet-500/15 text-violet-300 border-violet-500/30' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30') + '">' + (isS ? '근력' : '유산소') + '</span>'
+      + '<span class="ml-auto text-[10px] text-slate-500 shrink-0">' + g.count + '회 기록</span>'
+      + '</div>'
+      + '<div class="grid grid-cols-3 gap-1.5">'
+      + mini(isS ? '최근 최고무게' : '최근 시간', recentVal, recentSub)
+      + mini(isS ? '역대 최고' : '최장 시간', peakValTxt, trendDateLabel(peakRow.date))
+      + mini('첫 기록 대비', trendDelta(diff, unit), trendDateLabel(first.date) + '부터')
+      + '</div>';
+  }
+
+  function trendNoteHTML(g) {
+    var isS = g.type === 'strength';
+    var base = isS
+      ? '완료 체크 세트 기준 · 최고 무게 / 총 횟수 / 볼륨(무게×횟수)'
+      : '완료 체크 세트 기준 · 총 시간 / 총 거리 / 평균 속도';
+    var html = '<span class="text-slate-500">표 기준: ' + base + '</span>'
+      + '<span class="text-slate-600"> · </span><span class="text-slate-400">최신 기록이 위</span>'
+      + '<span class="text-slate-600"> · </span><span class="text-slate-500">각 행은 바로 이전 기록일과 비교</span>';
+    if (g.count === 1) {
+      html += '<span class="block text-blue-300/90 mt-1">첫 기록이에요. 다음 기록부터 ▲ / ▼ 증감이 표시됩니다.</span>';
+    }
+    if (g.rows.some(function (r) { return r.partial; })) {
+      html += '<span class="block text-amber-300/80 mt-1">* 완료 체크가 없는 날은 입력한 세트 값 전체로 계산했어요.</span>';
+    }
+    return html;
+  }
+
+  function trendDetailHTML(g, m) {
+    if (g.type === 'strength') {
+      if (!m.sets.length) return '<div class="text-slate-500">세트 기록이 없어요</div>';
+      return m.sets.map(function (s, i) {
+        var w = num(s.weight), r = num(s.reps);
+        var bits = [];
+        if (w > 0) bits.push(trimNum(w) + 'kg');
+        if (r > 0) bits.push(trimNum(r) + '회');
+        return '<div class="flex items-baseline gap-1.5">'
+          + '<span class="text-slate-600 w-3 shrink-0 tabular-nums">' + (i + 1) + '</span>'
+          + '<span class="' + (s.done === false ? 'text-slate-500' : 'text-slate-200') + ' font-semibold tabular-nums">' + (bits.length ? bits.join(' × ') : '—') + '</span>'
+          + (s.done === false ? '<span class="text-[9px] text-slate-500">미완료</span>' : '')
+          + (w > 0 && r > 0 ? '<span class="text-slate-600 text-[9px] ml-auto tabular-nums">' + trimNum(w * r) + 'kg</span>' : '')
+          + '</div>';
+      }).join('');
+    }
+    if (!m.sets.length) return '<div class="text-slate-500">세트 기록이 없어요</div>';
+    return m.sets.map(function (s, i) {
+      var bits = [];
+      if (num(s.min) > 0) bits.push(trimNum(num(s.min)) + '분');
+      if (num(s.speed) > 0) bits.push(trimNum(num(s.speed)) + 'km/h');
+      if (num(s.incline) > 0) bits.push('경사 ' + trimNum(num(s.incline)) + '%');
+      var km = distOf(s);
+      if (km > 0) bits.push(fmt1(km) + 'km');
+      return '<div class="flex items-baseline gap-1.5">'
+        + '<span class="text-slate-600 w-3 shrink-0 tabular-nums">' + (i + 1) + '</span>'
+        + '<span class="' + (s.done === false ? 'text-slate-500' : 'text-slate-200') + ' font-semibold">' + (bits.length ? bits.join(' · ') : '—') + '</span>'
+        + (s.done === false ? '<span class="text-[9px] text-slate-500">미완료</span>' : '')
+        + '</div>';
+    }).join('');
+  }
+
+  function trendTableHTML(g) {
+    var isS = g.type === 'strength';
+    var rowsDesc = g.rows.slice().reverse();
+
+    var head = '<thead><tr class="bg-slate-900/60 text-[10px] text-slate-400">'
+      + '<th class="text-left font-semibold px-2 py-2">날짜</th>';
+    if (isS) {
+      head += '<th class="text-right font-semibold px-2 py-2">최고 무게</th>'
+        + '<th class="text-right font-semibold px-2 py-2">총 횟수</th>'
+        + '<th class="text-right font-semibold px-2 py-2">볼륨</th>';
+    } else {
+      head += '<th class="text-right font-semibold px-2 py-2">시간</th>'
+        + '<th class="text-right font-semibold px-2 py-2">거리</th>'
+        + '<th class="text-right font-semibold px-2 py-2">평균 속도</th>';
+    }
+    head += '</tr></thead>';
+
+    var body = '<tbody>';
+    rowsDesc.forEach(function (m) {
+      var rowIndex = g.rows.indexOf(m);
+      var d = parseYmd(m.date);
+      var open = !!trendOpenDates[g.key + '|' + m.date];
+      var isLatest = rowIndex === g.rows.length - 1;
+
+      var dateCell = '<td class="px-2 py-2 align-top border-t border-slate-800/70' + (isLatest ? ' border-l-2 border-l-blue-500' : ' border-l-2 border-l-transparent') + '">'
+        + '<button type="button" onclick="toggleTrendDetail(' + rowIndex + ')" aria-expanded="' + (open ? 'true' : 'false') + '" class="text-left w-full">'
+        + '<div class="text-[11px] font-bold text-slate-200 whitespace-nowrap leading-tight">' + (d.getMonth() + 1) + '/' + d.getDate() + '</div>'
+        + '<div class="text-[10px] text-slate-500 whitespace-nowrap leading-tight mt-0.5 flex items-center gap-1">'
+        + DAY_KO[d.getDay()] + ' · ' + m.count + '세트' + (m.partial ? '*' : '')
+        + '<span class="text-[8px] text-slate-600">' + (open ? '▾' : '▸') + '</span>'
+        + '</div></button></td>';
+
+      var cells = '';
+      if (isS) {
+        cells += trendCell(trimNum(m.maxWeight), 'kg', m.prev ? trendDelta(round1(m.maxWeight) - round1(m.prev.maxWeight), 'kg') : '<span class="text-slate-500">첫 기록</span>');
+        cells += trendCell(trimNum(m.reps), '회', m.prev ? trendDelta(Math.round(m.reps) - Math.round(m.prev.reps), '회') : '<span class="text-slate-500">—</span>');
+        cells += trendCell(fmtInt(m.volume), 'kg', m.prev ? trendDelta(Math.round(m.volume) - Math.round(m.prev.volume), 'kg') : '<span class="text-slate-500">—</span>');
+      } else {
+        cells += trendCell(trimNum(m.min), '분', m.prev ? trendDelta(round1(m.min) - round1(m.prev.min), '분') : '<span class="text-slate-500">첫 기록</span>');
+        cells += trendCell(fmt1(m.dist), 'km', m.prev ? trendDelta(round1(m.dist) - round1(m.prev.dist), 'km') : '<span class="text-slate-500">—</span>');
+        cells += trendCell(m.avgSpeed > 0 ? fmt1(m.avgSpeed) : '—', m.avgSpeed > 0 ? 'km/h' : '', m.prev ? trendDelta(round1(m.avgSpeed) - round1(m.prev.avgSpeed), 'km/h') : '<span class="text-slate-500">—</span>');
+      }
+
+      body += '<tr class="' + (isLatest ? 'bg-slate-900/25' : '') + '">' + dateCell + cells + '</tr>';
+      body += '<tr id="trendDetail-' + rowIndex + '" class="' + (open ? '' : 'hidden') + '">'
+        + '<td colspan="4" class="px-2 pb-2.5 pt-0 bg-slate-900/40 border-t border-slate-800/40">'
+        + '<div class="text-[10px] text-slate-400 leading-relaxed pt-1.5 space-y-0.5">' + trendDetailHTML(g, m) + '</div>'
+        + '</td></tr>';
+    });
+    body += '</tbody>';
+
+    return '<div class="overflow-hidden rounded-xl border border-slate-700/60">'
+      + '<table class="w-full table-fixed text-xs" style="border-collapse:collapse">'
+      + '<colgroup><col style="width:27%"><col><col><col></colgroup>'
+      + head + body + '</table></div>'
+      + '<p class="text-[10px] text-slate-600 mt-1.5">날짜를 누르면 그날 세트 기록이 펼쳐져요.</p>';
+  }
+
+  function toggleTrendDetail(rowIndex) {
+    var g = null;
+    trendGroupsCache.forEach(function (x) { if (x.key === trendKey) g = x; });
+    if (!g || !g.rows[rowIndex]) return;
+    var k = g.key + '|' + g.rows[rowIndex].date;
+    trendOpenDates[k] = !trendOpenDates[k];
+    renderTrend();
+  }
+
+  function trendEmptyHTML() {
+    return '<div class="rounded-2xl border border-dashed border-slate-700 px-4 py-8 text-center">'
+      + '<div class="text-3xl">📊</div>'
+      + '<p class="text-sm font-semibold text-slate-300 mt-2">아직 기록이 없어요</p>'
+      + '<p class="text-xs text-slate-500 mt-1 leading-relaxed">운동을 기록하면 종목마다<br>날짜별 무게·횟수 변화가 여기에 쌓여요.</p>'
+      + '<button onclick="setView(\'record\')" class="mt-3 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">📝 기록하러 가기</button>'
+      + '</div>';
   }
 
   /* ---------------- 시작 ---------------- */
