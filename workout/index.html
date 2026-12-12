@@ -156,13 +156,16 @@
       </div>
     </section>
 
-    <!-- Action Bar: Add Exercise & Routine Presets -->
-    <section class="flex gap-2">
-      <button onclick="openAddModal()" class="flex-1 py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-[0.99] text-white font-semibold text-sm shadow-lg shadow-blue-900/30 transition flex items-center justify-center gap-1.5">
+    <!-- Action Bar: Add Exercise · Load Routine · Save Routine -->
+    <section class="grid grid-cols-2 gap-2">
+      <button onclick="openAddModal()" class="col-span-2 py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-[0.99] text-white font-semibold text-sm shadow-lg shadow-blue-900/30 transition flex items-center justify-center gap-1.5">
         <span>＋ 종목 추가</span>
       </button>
-      <button onclick="openPresetModal()" class="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-[0.99] text-slate-200 font-medium text-sm border border-slate-700 transition">
+      <button onclick="openPresetModal()" class="w-full py-3 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-[0.99] text-slate-200 font-medium text-sm border border-slate-700 transition whitespace-nowrap flex items-center justify-center gap-1">
         📂 루틴 불러오기
+      </button>
+      <button onclick="openRoutineSave()" class="w-full py-3 px-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 active:scale-[0.99] text-amber-200 font-semibold text-sm border border-amber-500/40 transition whitespace-nowrap flex items-center justify-center gap-1">
+        💾 루틴 저장
       </button>
     </section>
 
@@ -649,7 +652,7 @@
         '<div class="rounded-2xl border border-dashed border-slate-700 px-4 py-8 text-center">'
         + '<div class="text-3xl">🏋️</div>'
         + '<p class="text-sm font-semibold text-slate-300 mt-2">이 날의 기록이 없어요</p>'
-        + '<p class="text-xs text-slate-500 mt-1 leading-relaxed">＋ 종목 추가로 하나씩 기록하거나<br>📂 루틴 불러오기로 한 번에 시작해 보세요.</p>'
+        + '<p class="text-xs text-slate-500 mt-1 leading-relaxed">＋ 종목 추가로 하나씩 기록하거나<br>📂 루틴 불러오기로 한 번에 시작해 보세요.<br>기록한 운동은 💾 루틴 저장으로 다음에도 그대로 쓸 수 있어요.</p>'
         + '</div>';
       return;
     }
@@ -1062,6 +1065,27 @@
   }
   function closePresetModal() { closeModal('presetModal'); }
 
+  /* 📝 오늘 기록 화면의 💾 루틴 저장 버튼:
+     선택한 날짜에 운동이 없으면 안내만 하고, 있으면 루틴 저장 입력칸으로 바로 이동 */
+  function openRoutineSave() {
+    var exs = getEx(state.selected);
+    if (!exs.length) { toast('먼저 오늘 운동을 기록해 주세요'); return; }
+    renderCustomRoutines();
+    openModal('presetModal');
+    var inp = document.getElementById('routineNameInput');
+    if (!inp) return;
+    var d = parseYmd(state.selected);
+    var suggest = (d.getMonth() + 1) + '/' + d.getDate() + ' 루틴';
+    inp.value = suggest;
+    var row = inp.parentElement;
+    if (row) row.scrollIntoView({ block: 'center' });
+    inp.classList.add('ring-2', 'ring-amber-400/70');
+    if (window.setTimeout) {
+      setTimeout(function () { inp.classList.remove('ring-2', 'ring-amber-400/70'); }, 1600);
+    }
+    try { inp.focus({ preventScroll: true }); inp.select(); } catch (e) { try { inp.focus(); } catch (e2) {} }
+  }
+
   function applyPreset(key) {
     var preset = PRESETS[key];
     if (!preset) return;
@@ -1399,9 +1423,9 @@
       document.body.appendChild(el);
     }
     var color = kind === 'error'
-      ? 'bg-red-950/95 border-red-700/70 text-red-100'
-      : 'bg-slate-800/97 border-slate-600/80 text-slate-100';
-    el.className = 'fixed left-1/2 -translate-x-1/2 top-16 z-[60] w-[calc(100%-2rem)] max-w-sm px-4 py-3 rounded-xl border shadow-xl text-xs font-medium text-center leading-relaxed toast-in ' + color;
+      ? 'bg-red-950 border-red-700 text-red-100'
+      : 'bg-slate-800 border-slate-600 text-slate-100';
+    el.className = 'fixed left-1/2 -translate-x-1/2 top-16 z-[60] w-[calc(100%-2rem)] max-w-sm px-4 py-3 rounded-xl border shadow-2xl text-xs font-medium text-center leading-relaxed toast-in ' + color;
     el.textContent = msg;
     el.style.display = 'block';
     if (toastTimer) clearTimeout(toastTimer);
