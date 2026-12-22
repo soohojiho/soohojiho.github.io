@@ -77,6 +77,12 @@
       from { opacity: 0; transform: translateY(-8px) scale(0.97); }
       to { opacity: 1; transform: translateY(0) scale(1); }
     }
+    .card-moved { animation: cardMoved 0.9s ease-out; }
+    @keyframes cardMoved {
+      0% { box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.95), 0 0 18px rgba(59, 130, 246, 0.35); }
+      60% { box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.45); }
+      100% { box-shadow: 0 0 0 0 rgba(96, 165, 250, 0); }
+    }
   </style>
 </head>
 <body class="min-h-screen pb-28 select-none">
@@ -657,7 +663,7 @@
       return;
     }
     var html = '';
-    for (var i = 0; i < exs.length; i++) html += exerciseCardHTML(exs[i], i);
+    for (var i = 0; i < exs.length; i++) html += exerciseCardHTML(exs[i], i, exs.length);
     listEl.innerHTML = html;
   }
 
@@ -779,7 +785,8 @@
     toast('지난 ' + dateTxt + ' 기록(' + n + '세트)을 불러왔어요');
   }
 
-  function exerciseCardHTML(ex, idx) {
+  function exerciseCardHTML(ex, idx, count) {
+    if (count == null) count = 1;
     var isC = ex.type === 'cardio';
     var badge = isC
       ? '<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold shrink-0">유산소</span>'
@@ -803,15 +810,26 @@
       rows += isC ? cardioRowHTML(ex, ex.sets[i], i) : strengthRowHTML(ex, ex.sets[i], i);
     }
 
+    var canUp = idx > 0;
+    var canDown = idx < count - 1;
+    var moveBtnBase = 'w-8 h-7 rounded-lg flex items-center justify-center text-[11px] leading-none active:scale-95 transition';
+    var moveBtnOn = 'bg-slate-900/60 border border-slate-700 text-slate-300 hover:text-white hover:border-blue-500/70';
+    var moveBtnOff = 'bg-slate-900/20 border border-slate-800 text-slate-600 opacity-40 cursor-not-allowed';
+    var upBtn = '<button type="button" onclick="moveExercise(\'' + ex.id + '\',-1)"' + (canUp ? '' : ' disabled')
+      + ' aria-label="' + esc(ex.name) + ' 위로 이동" aria-disabled="' + (canUp ? 'false' : 'true') + '" title="위로 이동" data-move="up" class="' + moveBtnBase + ' ' + (canUp ? moveBtnOn : moveBtnOff) + '">▲</button>';
+    var downBtn = '<button type="button" onclick="moveExercise(\'' + ex.id + '\',1)"' + (canDown ? '' : ' disabled')
+      + ' aria-label="' + esc(ex.name) + ' 아래로 이동" aria-disabled="' + (canDown ? 'false' : 'true') + '" title="아래로 이동" data-move="down" class="' + moveBtnBase + ' ' + (canDown ? moveBtnOn : moveBtnOff) + '">▼</button>';
+
     return '<article class="bg-slate-800/80 rounded-2xl border border-slate-700/60 overflow-hidden" data-ex="' + esc(ex.id) + '">'
-      + '<div class="flex items-start justify-between gap-2 px-3 pt-3">'
+      + '<div class="flex items-start gap-2 px-3 pt-3">'
+      + '<div class="flex flex-col justify-center gap-1 shrink-0" role="group" aria-label="' + esc(ex.name) + ' 순서 변경">' + upBtn + downBtn + '</div>'
       + '<div class="min-w-0 flex-1">'
       + '<div class="flex items-center gap-1.5 min-w-0">' + badge
       + '<button onclick="openEditModal(\'' + ex.id + '\')" title="눌러서 종목 수정" aria-label="' + esc(ex.name) + ' 종목 수정" class="min-w-0 text-left">'
       + '<h3 class="text-sm font-bold text-white truncate">' + esc(ex.name) + '</h3></button></div>'
+      + (totalTxt ? '<div class="text-[11px] font-semibold mt-0.5 ' + (isC ? 'text-emerald-300' : 'text-violet-300') + '">' + totalTxt + '</div>' : '')
       + '</div>'
       + '<div class="flex items-center gap-1.5 shrink-0">'
-      + (totalTxt ? '<span class="text-[11px] font-semibold mr-0.5 ' + (isC ? 'text-emerald-300' : 'text-violet-300') + '">' + totalTxt + '</span>' : '')
       + '<button onclick="openEditModal(\'' + ex.id + '\')" title="종목 수정" aria-label="종목 수정" class="w-8 h-8 rounded-lg bg-slate-900/50 text-slate-400 hover:text-blue-400 text-[13px] flex items-center justify-center active:scale-95 transition">✏️</button>'
       + '<button onclick="removeExercise(\'' + ex.id + '\')" title="종목 삭제" aria-label="종목 삭제" class="w-8 h-8 rounded-lg bg-slate-900/50 text-slate-500 hover:text-red-400 text-[13px] flex items-center justify-center active:scale-95 transition">🗑</button>'
       + '</div></div>'
@@ -939,6 +957,27 @@
     ex.sets = ex.sets.filter(function (s) { return s.id !== setId; });
     save();
     render();
+  }
+
+  /* ---------------- 운동 순서 변경 ---------------- */
+  function moveExercise(exId, dir) {
+    var list = ensureEx(state.selected);
+    var i = -1;
+    for (var k = 0; k < list.length; k++) if (list[k].id === exId) { i = k; break; }
+    var j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    var moved = list[i];
+    list[i] = list[j];
+    list[j] = moved;
+    save();
+    render();
+    var card = document.querySelector('[data-ex="' + exId + '"]');
+    if (card) {
+      card.classList.add('card-moved');
+      if (window.setTimeout) setTimeout(function () { card.classList.remove('card-moved'); }, 950);
+      try { card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+    }
+    if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
   }
 
   function removeExercise(exId) {
