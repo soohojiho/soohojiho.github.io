@@ -1,0 +1,19 @@
+{
+  "name": "내 세계 출장·여행 지도",
+  "short_name": "세계지도",
+  "description": "출장·여행에서 다녀온 맛집·숙소를 또 가고 싶은 곳·가기 싫은 곳으로 정리하는 나만의 세계 지도",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "/worldmap/",
+  "scope": "/worldmap/",
+  "id": "/worldmap/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5f6f8",
+  "theme_color": "#0ea5e9",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
